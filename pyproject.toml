@@ -13,18 +13,18 @@ dependencies = [
     "aiogrpc<2,>=1.8",
     "click<9,>=8.0.3",
     "beautifulsoup4<5,>=4.10.0",
-    "lxml<5,>=4.7.1",
+    "lxml<7,>=4.7.1",
     "requests<3,>=2.27.1",
     "tabulate<1,>=0.8.9",
     "tqdm<5,>=4.62.3",
     "rich<13,>=12.5.1",
-    "protobuf<5"
+    "protobuf<7,>=4.25.9"
 ]
 
 [project.optional-dependencies]
 dev = [
     "grpcio-tools<2,>=1.62",
-    "pytest<7,>=6.2.5",
+    "pytest<9,>=6.2.5",
     "flake8<5,>=4.0.1",
     "flake8-black<1,>=0.3.2",
 ]
