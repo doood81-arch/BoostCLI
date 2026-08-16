@@ -106,7 +106,7 @@ def boost(ctx, search_term, amount, message, sender_name, send_pubkey, support_a
             PodcastValueDestination(
                 split=1,
                 address=APP_PUBKEY,
-                name="BoostCLI",
+                name="B(.)(.)sCLI",
                 fee=True,
             )
         )
@@ -193,7 +193,7 @@ def boost(ctx, search_term, amount, message, sender_name, send_pubkey, support_a
         podcast_value=pv,
         message=message,
         sender_name=sender_name,
-        sender_app_name="BoostCLI",
+        sender_app_name="B(.)(.)sCLI",
         pubkey=pubkey,
     )
 

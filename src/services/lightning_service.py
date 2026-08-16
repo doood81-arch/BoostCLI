@@ -12,6 +12,7 @@ import os
 from src.models import BoostInvoice, ValueForValue
 from src.providers.lightning_provider import LightningProvider, channel_from
 from src.lnd import lightning_pb2 as ln
+from src.lnd import router_pb2 as router
 
 
 def read_macaroon(filename):
@@ -271,7 +272,7 @@ class LightningService:
 
         for destination in itertools.chain(invoice.payments, invoice.fees):
             secret = secrets.token_bytes(32)
-            hashed_secret = hashlib.sha256(secret).hexdigest()
+            payment_hash = hashlib.sha256(secret).digest()
             custom_records = [
                 (5482373484, secret),
                 (7629169, value_to_record(destination)),
@@ -283,21 +284,43 @@ class LightningService:
 
             dest = codecs.decode(destination.receiver_address, "hex")
 
-            fee_limit = ln.FeeLimit(fixed_msat=int(destination.amount_msats * 0.10))
-            response = self.provider.lightning_stub.SendPaymentSync(
-                ln.SendRequest(
-                    payment_request=None,
-                    fee_limit=fee_limit,
-                    dest=dest,
-                    amt_msat=destination.amount_msats,
-                    dest_custom_records=custom_records,
-                    payment_hash=bytes.fromhex(hashed_secret),
-                    allow_self_payment=True,
-                )
+            request = router.SendPaymentRequest(
+                dest=dest,
+                amt_msat=destination.amount_msats,
+                dest_custom_records=custom_records,
+                payment_hash=payment_hash,
+                fee_limit_msat=int(destination.amount_msats * 0.10),
+                timeout_seconds=60,
+                allow_self_payment=True,
+                no_inflight_updates=True,
             )
-            if not response:
-                continue
-            yield response
+            for payment in self.provider.router_stub.SendPaymentV2(request):
+                yield payment_result_from(payment, payment_hash)
+
+
+@dataclass(frozen=True)
+class PaymentResult:
+    payment_hash: bytes
+    payment_error: str
+    payment_route: ln.Route
+
+
+def payment_result_from(payment, payment_hash: bytes) -> PaymentResult:
+    route = ln.Route()
+    for attempt in reversed(payment.htlcs):
+        if attempt.status == ln.HTLCAttempt.SUCCEEDED:
+            route = attempt.route
+            break
+
+    payment_error = ""
+    if payment.status != ln.Payment.SUCCEEDED:
+        payment_error = ln.PaymentFailureReason.Name(payment.failure_reason)
+
+    return PaymentResult(
+        payment_hash=payment_hash,
+        payment_error=payment_error,
+        payment_route=route,
+    )
 
 
 def try_to_json_decode(value: str) -> Any:
