@@ -289,7 +289,7 @@ class LightningService:
                 amt_msat=destination.amount_msats,
                 dest_custom_records=custom_records,
                 payment_hash=payment_hash,
-                fee_limit_msat=int(destination.amount_msats * 0.10),
+                fee_limit_msat=max(5000, int(destination.amount_msats * 0.10)),
                 timeout_seconds=60,
                 allow_self_payment=True,
                 no_inflight_updates=True,
