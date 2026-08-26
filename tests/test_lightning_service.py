@@ -149,7 +149,7 @@ def test_pay_boost_invoice_pays_lnaddress_via_lnurl(lnaddress_boost_invoice):
     callback, amount_msats, comment = lnurl_provider.invoice_for_calls[0]
     assert callback == "https://getalby.com/lnurlp/dave/callback"
     assert amount_msats == lnaddress_boost_invoice.payments[0].amount_msats
-    assert comment is not None
+    assert comment == "ajoint: BONGS!"
     assert router_stub.requests[0].payment_request == "lnbc80080n1..."
     assert router_stub.requests[0].dest == b""
     assert results[0].payment_error == ""

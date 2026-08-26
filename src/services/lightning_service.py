@@ -274,6 +274,14 @@ class LightningService:
             value = value.encode("utf8")
             return value
 
+        def comment_from(value: ValueForValue) -> Optional[str]:
+            # LNURL-pay comments are shown to the recipient as free text (not
+            # a TLV record), so send a human-readable note instead of the
+            # keysend JSON boost payload.
+            parts = [part for part in (value.sender_name, value.message) if part]
+            comment = ": ".join(part.strip() for part in parts)
+            return comment or None
+
         for destination in itertools.chain(invoice.payments, invoice.fees):
             fee_limit_msat = max(5000, int(destination.amount_msats * 0.10))
 
@@ -282,7 +290,7 @@ class LightningService:
                     payment_request = self.resolve_lnaddress_payment_request(
                         address=destination.receiver_address,
                         amount_msats=destination.amount_msats,
-                        comment=value_to_record(destination).decode("utf8"),
+                        comment=comment_from(destination),
                     )
                 except (LnurlError, requests.exceptions.RequestException) as error:
                     yield PaymentResult(
