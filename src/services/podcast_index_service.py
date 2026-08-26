@@ -75,7 +75,8 @@ class PodcastIndexService:
 
         try:
             for destination in data["feed"]["value"]["destinations"]:
-                if destination["type"] not in ["node"]:
+                address_type = destination["type"]
+                if address_type not in ["node", "lnaddress"]:
                     continue
                 custom_key = destination.get("customKey")
                 if custom_key is not None:
@@ -91,6 +92,7 @@ class PodcastIndexService:
                         name=destination.get("name"),
                         custom_key=custom_key,
                         custom_value=custom_value,
+                        address_type=address_type,
                     )
                 )
         except (KeyError, ValueError):

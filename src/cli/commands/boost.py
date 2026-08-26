@@ -202,7 +202,10 @@ def boost(ctx, search_term, amount, message, sender_name, send_pubkey, support_a
     table.add_column("Address", justify="center")
     table.add_column("sats", justify="right")
     for value in itertools.chain(boost_invoice.payments, boost_invoice.fees):
-        address = shorten(value.receiver_address)
+        if value.address_type == "lnaddress":
+            address = value.receiver_address
+        else:
+            address = shorten(value.receiver_address)
 
         if value.receiver_address in LNPAY_PUBKEYS:
             address = "HIVE"

@@ -19,6 +19,17 @@ FEED = """
 </rss>
 """
 
+FEED_WITH_LNADDRESS = """
+<rss version="2.0">
+  <channel>
+    <podcast:value type="lightning" method="keysend" suggested="0.00001000000">
+      <podcast:valueRecipient name="Adam" type="node" address="abc" split="50"/>
+      <podcast:valueRecipient name="Dave" type="lnaddress" address="dave@getalby.com" split="50"/>
+    </podcast:value>
+  </channel>
+</rss>
+"""
+
 FEED_WITH_LIVE_VALUE = """
 <rss version="2.0">
   <channel>
@@ -61,6 +72,11 @@ def feed_with_live_value():
 
 
 @pytest.fixture
+def feed_with_lnaddress():
+    return BeautifulSoup(FEED_WITH_LNADDRESS, "lxml")
+
+
+@pytest.fixture
 def podcast_value():
     return PodcastValue(
         suggested="0.00001000000",
@@ -83,6 +99,30 @@ def podcast_value():
                 address="xyz",
                 split=1,
                 fee=True,
+            ),
+        ],
+    )
+
+
+@pytest.fixture
+def podcast_value_with_lnaddress():
+    return PodcastValue(
+        suggested="0.00001000000",
+        podcast_url=sentinel.feed_url,
+        destinations=[
+            PodcastValueDestination(
+                name="Adam",
+                address="abc",
+                split=50,
+                fee=False,
+                address_type="node",
+            ),
+            PodcastValueDestination(
+                name="Dave",
+                address="dave@getalby.com",
+                split=50,
+                fee=False,
+                address_type="lnaddress",
             ),
         ],
     )
@@ -154,6 +194,14 @@ def podcast_value_with_live_value_response(provider_mock, feed_with_live_value):
 
 
 @pytest.fixture
+def podcast_value_with_lnaddress_response(provider_mock, feed_with_lnaddress):
+    return FeedResponse(
+        request=provider_mock.return_value,
+        data=feed_with_lnaddress,
+    )
+
+
+@pytest.fixture
 def feed_error(provider_mock):
     return FeedError(
         request=provider_mock.return_value,
@@ -164,6 +212,17 @@ def test_podcast_value(service, provider_mock, podcast_value, podcast_value_resp
     provider_mock.request.return_value = podcast_value_response
     response = service.podcast_value(sentinel.feed_url)
     assert response == podcast_value
+
+
+def test_podcast_value_with_lnaddress(
+    service,
+    provider_mock,
+    podcast_value_with_lnaddress,
+    podcast_value_with_lnaddress_response,
+):
+    provider_mock.request.return_value = podcast_value_with_lnaddress_response
+    response = service.podcast_value(sentinel.feed_url)
+    assert response == podcast_value_with_lnaddress
 
 
 def test_podcast_value_with_live(
