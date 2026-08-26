@@ -12,6 +12,7 @@ class PodcastValueDestination:
     fee: bool = False
     custom_key: Optional[int] = None
     custom_value: Optional[bytes] = None
+    address_type: str = "node"
 
 
 @dataclass
@@ -54,6 +55,7 @@ class ValueForValue:
     custom_key: Optional[int] = None
     custom_value: Optional[bytes] = None
     pubkey: Optional[str] = None
+    address_type: str = "node"
 
 
 @dataclass
@@ -105,6 +107,7 @@ class BoostInvoice:
                     custom_key=destination.custom_key,
                     custom_value=destination.custom_value,
                     pubkey=pubkey,
+                    address_type=destination.address_type,
                 )
             )
 
@@ -140,6 +143,7 @@ class BoostInvoice:
                     sender_app_name=sender_app_name,
                     custom_key=destination.custom_key,
                     custom_value=destination.custom_value,
+                    address_type=destination.address_type,
                 )
             )
 

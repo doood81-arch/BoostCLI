@@ -9,9 +9,13 @@ from datetime import datetime
 from typing import Any, Generator, Optional
 import os
 
+import requests
+
 from src.models import BoostInvoice, ValueForValue
 from src.providers.lightning_provider import LightningProvider, channel_from
+from src.providers.lnurl_provider import LnurlError, LnurlProvider
 from src.lnd import lightning_pb2 as ln
+from src.lnd import router_pb2 as router
 
 
 def read_macaroon(filename):
@@ -49,6 +53,7 @@ def client_from(
 class LightningService:
 
     provider: LightningProvider
+    lnurl_provider: LnurlProvider = LnurlProvider()
 
     @classmethod
     def from_client(cls, provider: LightningProvider) -> "LightningService":
@@ -269,9 +274,45 @@ class LightningService:
             value = value.encode("utf8")
             return value
 
+        def comment_from(value: ValueForValue) -> Optional[str]:
+            # LNURL-pay comments are shown to the recipient as free text (not
+            # a TLV record), so send a human-readable note instead of the
+            # keysend JSON boost payload.
+            parts = [part for part in (value.sender_name, value.message) if part]
+            comment = ": ".join(part.strip() for part in parts)
+            return comment or None
+
         for destination in itertools.chain(invoice.payments, invoice.fees):
+            fee_limit_msat = max(5000, int(destination.amount_msats * 0.10))
+
+            if destination.address_type == "lnaddress":
+                try:
+                    payment_request = self.resolve_lnaddress_payment_request(
+                        address=destination.receiver_address,
+                        amount_msats=destination.amount_msats,
+                        comment=comment_from(destination),
+                    )
+                except (LnurlError, requests.exceptions.RequestException) as error:
+                    yield PaymentResult(
+                        payment_hash=b"",
+                        payment_error=str(error),
+                        payment_route=ln.Route(),
+                    )
+                    continue
+
+                request = router.SendPaymentRequest(
+                    payment_request=payment_request,
+                    fee_limit_msat=fee_limit_msat,
+                    timeout_seconds=60,
+                    allow_self_payment=True,
+                    no_inflight_updates=True,
+                )
+                for payment in self.provider.router_stub.SendPaymentV2(request):
+                    yield payment_result_from(payment)
+                continue
+
             secret = secrets.token_bytes(32)
-            hashed_secret = hashlib.sha256(secret).hexdigest()
+            payment_hash = hashlib.sha256(secret).digest()
             custom_records = [
                 (5482373484, secret),
                 (7629169, value_to_record(destination)),
@@ -283,21 +324,77 @@ class LightningService:
 
             dest = codecs.decode(destination.receiver_address, "hex")
 
-            fee_limit = ln.FeeLimit(fixed_msat=int(destination.amount_msats * 0.10))
-            response = self.provider.lightning_stub.SendPaymentSync(
-                ln.SendRequest(
-                    payment_request=None,
-                    fee_limit=fee_limit,
-                    dest=dest,
-                    amt_msat=destination.amount_msats,
-                    dest_custom_records=custom_records,
-                    payment_hash=bytes.fromhex(hashed_secret),
-                    allow_self_payment=True,
-                )
+            request = router.SendPaymentRequest(
+                dest=dest,
+                amt_msat=destination.amount_msats,
+                dest_custom_records=custom_records,
+                payment_hash=payment_hash,
+                fee_limit_msat=fee_limit_msat,
+                timeout_seconds=60,
+                allow_self_payment=True,
+                no_inflight_updates=True,
             )
-            if not response:
-                continue
-            yield response
+            for payment in self.provider.router_stub.SendPaymentV2(request):
+                yield payment_result_from(payment, payment_hash)
+
+    def resolve_lnaddress_payment_request(
+        self,
+        address: str,
+        amount_msats: int,
+        comment: Optional[str] = None,
+    ) -> str:
+        params = self.lnurl_provider.pay_params(address)
+
+        # Most LNURL-pay / lightning address implementations only support
+        # whole-satoshi invoices, but our value-split math yields exact msat
+        # amounts. Round to the nearest sat so servers like fountain.fm don't
+        # reject the request (e.g. "please specify a valid amount in millisats").
+        amount_msats = max(round(amount_msats / 1000), 1) * 1000
+
+        if amount_msats < params.min_sendable or (
+            params.max_sendable and amount_msats > params.max_sendable
+        ):
+            raise LnurlError(
+                f"{amount_msats} msat is outside of {address}'s payable range "
+                f"({params.min_sendable}-{params.max_sendable} msat)"
+            )
+
+        if not comment or not params.comment_allowed:
+            comment = None
+        else:
+            comment = comment[: params.comment_allowed]
+
+        return self.lnurl_provider.invoice_for(
+            params.callback, amount_msats, comment=comment
+        )
+
+
+@dataclass(frozen=True)
+class PaymentResult:
+    payment_hash: bytes
+    payment_error: str
+    payment_route: ln.Route
+
+
+def payment_result_from(payment, payment_hash: Optional[bytes] = None) -> PaymentResult:
+    route = ln.Route()
+    for attempt in reversed(payment.htlcs):
+        if attempt.status == ln.HTLCAttempt.SUCCEEDED:
+            route = attempt.route
+            break
+
+    payment_error = ""
+    if payment.status != ln.Payment.SUCCEEDED:
+        payment_error = ln.PaymentFailureReason.Name(payment.failure_reason)
+
+    if payment_hash is None:
+        payment_hash = bytes.fromhex(payment.payment_hash) if payment.payment_hash else b""
+
+    return PaymentResult(
+        payment_hash=payment_hash,
+        payment_error=payment_error,
+        payment_route=route,
+    )
 
 
 def try_to_json_decode(value: str) -> Any:

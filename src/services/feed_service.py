@@ -98,7 +98,8 @@ class FeedService:
             for destination in podcast_value_soup.children:
                 if not isinstance(destination, Tag):
                     continue
-                if destination.get("type", "node") not in ["node"]:
+                address_type = destination.get("type", "node")
+                if address_type not in ["node", "lnaddress"]:
                     continue
                 custom_key = destination.get("customkey")
                 if custom_key is not None:
@@ -114,6 +115,7 @@ class FeedService:
                         name=destination.get("name"),
                         custom_key=custom_key,
                         custom_value=custom_value,
+                        address_type=address_type,
                     )
                 )
         except (KeyError, ValueError):
